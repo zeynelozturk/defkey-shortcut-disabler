@@ -22,6 +22,7 @@ internal sealed class ShortcutDisablerForm : Form
     private readonly BlockingStatusIcon _pausedIcon = new("BlockingPaused");
     private readonly BlockingStatusIcon _activeIcon = new("BlockingActive");
     private BlockingStatusIcon? _displayedIcon;
+    private Bitmap? _githubIcon;
     private readonly ToolStripMenuItem _trayStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _trayPause = new();
     private readonly ShortcutPanel _statusCard = new();
@@ -144,6 +145,7 @@ internal sealed class ShortcutDisablerForm : Form
             _activeIcon.Dispose();
             _headingFont.Dispose();
             _bodyFont.Dispose();
+            _githubIcon?.Dispose();
         }
     }
 
@@ -238,25 +240,54 @@ internal sealed class ShortcutDisablerForm : Form
             Anchor = AnchorStyles.Right,
             Margin = Padding.Empty
         };
-        website.LinkClicked += (_, _) => OpenWebsite();
+        website.LinkClicked += (_, _) => OpenWebsite("https://defkey.com/", "Defkey website");
         footer.Controls.Add(_footer, 0, 0);
-        footer.Controls.Add(website, 1, 0);
+        var github = new LinkLabel
+        {
+            Text = "GitHub",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = Padding.Empty
+        };
+        github.LinkClicked += (_, _) => OpenWebsite(
+            "https://github.com/zeynelozturk/defkey-shortcut-disabler", "GitHub repository");
+        using var stream = typeof(ShortcutDisablerForm).Assembly.GetManifestResourceStream("Defkey.GitHub.png")
+            ?? throw new InvalidOperationException("The GitHub icon resource is missing.");
+        using var image = new Bitmap(stream);
+        _githubIcon = new Bitmap(image);
+        var githubIcon = new PictureBox
+        {
+            Image = _githubIcon,
+            Size = new Size(16, 16),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(12, 0, 4, 0)
+        };
+        var footerLinks = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = false,
+            Anchor = AnchorStyles.Right,
+            Margin = Padding.Empty
+        };
+        footerLinks.Controls.AddRange([website, githubIcon, github]);
+        footer.Controls.Add(footerLinks, 1, 0);
         layout.Controls.Add(footer, 0, 4);
         Controls.Add(layout);
     }
 
-    private void OpenWebsite()
+    private void OpenWebsite(string url, string siteName)
     {
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://defkey.com/")
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
             {
                 UseShellExecute = true
             });
         }
         catch (Win32Exception ex)
         {
-            ShowError("The Defkey website could not be opened.", ex);
+            ShowError($"The {siteName} could not be opened.", ex);
         }
     }
 
