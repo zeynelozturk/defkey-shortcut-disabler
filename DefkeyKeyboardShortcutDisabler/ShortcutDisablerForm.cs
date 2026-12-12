@@ -12,19 +12,13 @@ internal sealed class ShortcutDisablerForm : Form
     private readonly Font _bodyFont = new(SystemFonts.MessageBoxFont!.Name, 10.5f);
     private readonly Font _headingFont = new(SystemFonts.MessageBoxFont!.Name, 12f, FontStyle.Bold);
     private readonly KeyboardBlocker _blocker = new();
-    private readonly ContextMenuStrip _trayMenu = new()
-    {
-        Renderer = new ShortcutTrayMenuRenderer(),
-        ShowImageMargin = false
-    };
+    private readonly ContextMenuStrip _trayMenuTrigger = new();
     private readonly NotifyIcon _trayIcon;
     private readonly BlockingStatusIcon _idleIcon = new("BlockingIdle");
     private readonly BlockingStatusIcon _pausedIcon = new("BlockingPaused");
     private readonly BlockingStatusIcon _activeIcon = new("BlockingActive");
     private BlockingStatusIcon? _displayedIcon;
     private Bitmap? _githubIcon;
-    private readonly ToolStripMenuItem _trayStatus = new() { Enabled = false };
-    private readonly ToolStripMenuItem _trayPause = new();
     private readonly ShortcutPanel _statusCard = new();
     private readonly PictureBox _statusGlyph = new()
     {
@@ -75,20 +69,15 @@ internal sealed class ShortcutDisablerForm : Form
         LoadRules();
         RebuildList();
 
-        var open = new ToolStripMenuItem("Open settings");
-        open.Click += (_, _) => OpenSettings();
-        _trayPause.Click += (_, _) => TogglePause();
-        var exit = new ToolStripMenuItem("Exit");
-        exit.Click += (_, _) =>
+        _trayMenuTrigger.Opening += (_, args) =>
         {
-            _exiting = true;
-            Close();
+            args.Cancel = true;
+            BeginInvoke(ShowTrayMenu);
         };
-        _trayMenu.Items.AddRange([_trayPause, _trayStatus, new ToolStripSeparator(), open, exit]);
         _trayIcon = new NotifyIcon
         {
             Text = TrayLabel,
-            ContextMenuStrip = _trayMenu
+            ContextMenuStrip = _trayMenuTrigger
         };
         _trayIcon.MouseDoubleClick += (_, args) =>
         {
@@ -134,7 +123,7 @@ internal sealed class ShortcutDisablerForm : Form
         {
             _blocker.Dispose();
             _trayIcon?.Dispose();
-            _trayMenu.Dispose();
+            _trayMenuTrigger.Dispose();
         }
 
         base.Dispose(disposing);
@@ -288,6 +277,26 @@ internal sealed class ShortcutDisablerForm : Form
         catch (Win32Exception ex)
         {
             ShowError($"The {siteName} could not be opened.", ex);
+        }
+    }
+
+    private void ShowTrayMenu()
+    {
+        if (IsDisposed)
+            return;
+
+        switch (NativeTrayMenu.Show(Handle, Cursor.Position, _pause.Text, _pause.Enabled, _status.Text))
+        {
+            case TrayCommand.TogglePause:
+                TogglePause();
+                break;
+            case TrayCommand.OpenSettings:
+                OpenSettings();
+                break;
+            case TrayCommand.Exit:
+                _exiting = true;
+                Close();
+                break;
         }
     }
 
@@ -454,9 +463,8 @@ internal sealed class ShortcutDisablerForm : Form
             0 => "Check a shortcut to block it.",
             _ => "Only checked shortcuts are blocked, in any app."
         };
-        _trayStatus.Text = _status.Text;
-        _pause.Enabled = _trayPause.Enabled = _paused || selected > 0;
-        _pause.Text = _trayPause.Text = _paused ? "Resume blocking" : "Pause all blocking";
+        _pause.Enabled = _paused || selected > 0;
+        _pause.Text = _paused ? "Resume blocking" : "Pause all blocking";
 
         bool active = !_paused && selected > 0;
         _statusCard.BackColor = active ? ShortcutAppearance.ActiveSurface : ShortcutAppearance.RowSurface;

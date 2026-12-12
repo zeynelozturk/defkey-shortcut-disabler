@@ -163,32 +163,3 @@ internal sealed class ShortcutPanel : TableLayoutPanel
         e.Graphics.DrawPath(border, outline);
     }
 }
-
-internal sealed class ShortcutTrayMenuRenderer : ToolStripSystemRenderer
-{
-    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
-    {
-        if (SystemInformation.HighContrast)
-        {
-            base.OnRenderMenuItemBackground(e);
-            return;
-        }
-
-        if (e.Item.Enabled && e.Item.Selected)
-        {
-            Color highlight = SystemColors.Menu.GetBrightness() >= 0.5f
-                ? Color.FromArgb(232, 232, 232)
-                : Color.FromArgb(75, 75, 75);
-            using var brush = new SolidBrush(highlight);
-            e.Graphics.FillRectangle(brush, new Rectangle(Point.Empty, e.Item.Size));
-        }
-    }
-
-    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-    {
-        if (!SystemInformation.HighContrast && e.Item.Enabled && e.Item.Selected)
-            e.TextColor = SystemColors.MenuText;
-
-        base.OnRenderItemText(e);
-    }
-}
