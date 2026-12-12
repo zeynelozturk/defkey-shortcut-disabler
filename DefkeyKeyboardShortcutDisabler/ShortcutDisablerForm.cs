@@ -208,10 +208,32 @@ internal sealed class ShortcutDisablerForm : Form
         _recorder.Margin = new Padding(0, 4, 0, 6);
         _recorder.Controls.Add(_recordHint, 0, 0);
         _recorder.Controls.Add(_capturedShortcut, 0, 1);
-        _recorder.Controls.Add(recordActions, 0, 2);
+        var limitsLink = new LinkLabel
+        {
+            Text = "Shortcut limits",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = Padding.Empty
+        };
+        var limitsNote = new Label
+        {
+            Text = "Windows handles some shortcuts itself, including Ctrl+Alt+Delete.\n" +
+                "Shortcut Disabler can’t block every system shortcut.",
+            AutoSize = true,
+            Margin = new Padding(0, 6, 0, 0),
+            Visible = false
+        };
+        limitsLink.LinkClicked += (_, _) =>
+        {
+            limitsNote.Visible = !limitsNote.Visible;
+            limitsLink.Text = limitsNote.Visible ? "Hide shortcut limits" : "Shortcut limits";
+        };
+        _recorder.Controls.Add(limitsLink, 0, 2);
+        _recorder.Controls.Add(recordActions, 1, 2);
+        _recorder.Controls.Add(limitsNote, 0, 3);
         _recorder.SetColumnSpan(_recordHint, 2);
         _recorder.SetColumnSpan(_capturedShortcut, 2);
-        _recorder.SetColumnSpan(recordActions, 2);
+        _recorder.SetColumnSpan(limitsNote, 2);
         _recorder.Visible = false;
         layout.Controls.Add(_recorder, 0, 2);
 
