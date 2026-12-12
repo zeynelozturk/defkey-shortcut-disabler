@@ -160,7 +160,7 @@ internal sealed class KeyboardBlocker : IDisposable
             return false;
 
         var shortcut = new Shortcut(ActiveModifiers(), key);
-        if (_recordShortcut is { } onRecorded && shortcut.Modifiers != ShortcutModifiers.None && shortcut.IsSupported())
+        if (_recordShortcut is { } onRecorded && shortcut.CanRecord())
         {
             _recordShortcut = null;
             onRecorded(shortcut);

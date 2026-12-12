@@ -14,6 +14,9 @@ internal readonly record struct Shortcut(ShortcutModifiers Modifiers, Keys Key)
 {
     public static Shortcut WindowsKeyAlone { get; } = new(ShortcutModifiers.None, Keys.LWin);
 
+    public bool CanRecord() => IsSupported() &&
+        (Modifiers != ShortcutModifiers.None || Key is Keys.CapsLock or Keys.NumLock);
+
     public bool IsSupported()
     {
         if (Modifiers == ShortcutModifiers.None)
@@ -24,6 +27,7 @@ internal readonly record struct Shortcut(ShortcutModifiers Modifiers, Keys Key)
         return Modifiers != ShortcutModifiers.None && (Modifiers & ~allModifiers) == 0 &&
             Key is >= Keys.A and <= Keys.Z or >= Keys.D0 and <= Keys.D9 or >= Keys.F1 and <= Keys.F24 or
                 Keys.Space or Keys.Tab or Keys.Enter or Keys.Escape or Keys.Back or Keys.Insert or Keys.Delete or
+                Keys.CapsLock or Keys.NumLock or
                 Keys.Home or Keys.End or Keys.PageUp or Keys.PageDown or Keys.Left or Keys.Up or Keys.Right or Keys.Down;
     }
 
@@ -39,7 +43,7 @@ internal readonly record struct Shortcut(ShortcutModifiers Modifiers, Keys Key)
         if (Modifiers.HasFlag(ShortcutModifiers.Windows)) parts.Add("Win");
         parts.Add(Key is >= Keys.D0 and <= Keys.D9
             ? ((int)(Key - Keys.D0)).ToString()
-            : Key == Keys.Space ? "Space" : Key.ToString());
+            : StandaloneName(Key) ?? Key.ToString());
         return string.Join(" + ", parts);
     }
 
@@ -52,6 +56,8 @@ internal readonly record struct Shortcut(ShortcutModifiers Modifiers, Keys Key)
         Keys.VolumeMute => "Mute",
         Keys.VolumeUp => "Volume up",
         Keys.VolumeDown => "Volume down",
+        Keys.CapsLock => "Caps Lock",
+        Keys.NumLock => "Num Lock",
         _ => null
     };
 }

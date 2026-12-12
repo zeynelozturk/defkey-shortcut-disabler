@@ -213,7 +213,11 @@ internal sealed class ShortcutDisablerForm : Form
             new ToolStripLabel("Volume"),
             CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.VolumeMute)),
             CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.VolumeUp)),
-            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.VolumeDown))
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.VolumeDown)),
+            new ToolStripSeparator(),
+            new ToolStripLabel("Lock keys"),
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.CapsLock)),
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.NumLock))
         ]);
         presetButton.Click += (_, _) =>
         {
@@ -265,7 +269,8 @@ internal sealed class ShortcutDisablerForm : Form
         var limitsNote = new Label
         {
             Text = "Windows handles some shortcuts itself, including Ctrl+Alt+Delete.\n" +
-                "Shortcut Disabler can’t block every system shortcut.",
+                "Shortcut Disabler can’t block every system shortcut.\n" +
+                "Alt+Tab may still switch windows even when its shortcut is checked.",
             AutoSize = true,
             Margin = new Padding(0, 6, 0, 0),
             Visible = false
@@ -409,7 +414,7 @@ internal sealed class ShortcutDisablerForm : Form
 
         _draft = null;
         _listening = true;
-        _recordHint.Text = "Press a modifier and a key, such as Ctrl + Shift + K.";
+        _recordHint.Text = "Press a shortcut, Caps Lock, or Num Lock.";
         _capturedShortcut.Clear();
         _add.Enabled = false;
         _recorder.Show();
