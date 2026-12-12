@@ -414,7 +414,7 @@ internal sealed class ShortcutDisablerForm : Form
 
         _draft = null;
         _listening = true;
-        _recordHint.Text = "Press a shortcut, Caps Lock, or Num Lock.";
+        _recordHint.Text = "Press a shortcut or a special key, such as Caps Lock.";
         _capturedShortcut.Clear();
         _add.Enabled = false;
         _recorder.Show();
