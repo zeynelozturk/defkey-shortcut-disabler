@@ -2,6 +2,8 @@
 
 Block keyboard shortcuts you keep hitting by accident.
 
+![Defkey Keyboard Shortcut Disabler showing two blocked shortcuts and the Pause all blocking button](docs/screenshot.png)
+
 ## Download
 
 Get the Windows x64 ZIP from [GitHub Releases](https://github.com/zeynelozturk/defkey-shortcut-disabler/releases). Unzip it, then open **DefkeyKeyboardShortcutDisabler.exe**. No installer is needed.
