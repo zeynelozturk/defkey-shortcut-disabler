@@ -26,3 +26,7 @@ Blocking applies to the current Windows desktop. Windows handles some system sho
 - **Alt+Tab** may still switch windows even when its shortcut is checked.
 - The recorder doesn’t yet support punctuation shortcuts such as **Ctrl+/** or **Ctrl+-**.
 - Browser, Calculator, and other special buttons can be recorded if the keyboard sends a standard Windows key event. Some keyboards handle these buttons in their own software.
+
+## License
+
+[MIT](LICENSE)
