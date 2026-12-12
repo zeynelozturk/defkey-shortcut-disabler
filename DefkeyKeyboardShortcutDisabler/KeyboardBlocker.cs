@@ -19,6 +19,8 @@ internal sealed class KeyboardBlocker : IDisposable
     private HashSet<Shortcut> _shortcuts = [];
     private Action<Shortcut>? _recordShortcut;
     private nint _hook;
+    private Keys _windowsTap;
+    private const uint PresetInputTag = 0x444B574E;
 
     public KeyboardBlocker() => _procedure = OnKeyboardEvent;
 
@@ -28,6 +30,8 @@ internal sealed class KeyboardBlocker : IDisposable
         if (activeShortcuts.Count > 0)
             EnsureHook();
         _shortcuts = activeShortcuts;
+        if (!_shortcuts.Contains(Shortcut.WindowsKeyAlone))
+            _windowsTap = Keys.None;
     }
 
     public void StartRecording(Action<Shortcut> onRecorded)
@@ -76,8 +80,31 @@ internal sealed class KeyboardBlocker : IDisposable
         if (code == 0 && message is keyDown or keyUp or systemKeyDown or systemKeyUp)
         {
             var input = Marshal.PtrToStructure<KeyboardInput>(data);
+            const uint injected = 0x10;
+            if ((input.Flags & injected) != 0 && input.ExtraInfo == PresetInputTag)
+                return CallNextHookEx(0, code, message, data);
+
             var key = (Keys)input.VirtualKey;
             var isDown = message is keyDown or systemKeyDown;
+
+            if (isDown && key != _windowsTap)
+                _windowsTap = Keys.None;
+
+            if (key is Keys.LWin or Keys.RWin)
+            {
+                if (isDown && _heldModifiers.Count == 0 && _heldKeys.Count == 0 &&
+                    _shortcuts.Contains(Shortcut.WindowsKeyAlone))
+                {
+                    _windowsTap = key;
+                }
+                else if (!isDown && key == _windowsTap)
+                {
+                    _windowsTap = Keys.None;
+                    _heldModifiers.Remove(key);
+                    if (ReleaseWindowsKeyWithoutOpeningStart(key))
+                        return 1;
+                }
+            }
 
             if (GetModifier(key) != ShortcutModifiers.None)
             {
@@ -111,13 +138,29 @@ internal sealed class KeyboardBlocker : IDisposable
         return CallNextHookEx(0, code, message, data);
     }
 
+    private static bool ReleaseWindowsKeyWithoutOpeningStart(Keys key)
+    {
+        // Windows has already seen Win go down. Insert an unassigned key before
+        // replaying Win-up so the shell sees a combination instead of a lone tap.
+        const ushort maskKey = 0xE8;
+        const uint keyUp = 0x0002;
+        const uint extendedKey = 0x0001;
+        Input[] events =
+        [
+            new(maskKey, 0),
+            new(maskKey, keyUp),
+            new((ushort)key, extendedKey | keyUp)
+        ];
+        return SendInput((uint)events.Length, events, Marshal.SizeOf<Input>()) == events.Length;
+    }
+
     private bool ShouldBlock(Keys key)
     {
         if (_recordShortcut is null && _shortcuts.Count == 0)
             return false;
 
         var shortcut = new Shortcut(ActiveModifiers(), key);
-        if (_recordShortcut is { } onRecorded && shortcut.IsSupported())
+        if (_recordShortcut is { } onRecorded && shortcut.Modifiers != ShortcutModifiers.None && shortcut.IsSupported())
         {
             _recordShortcut = null;
             onRecorded(shortcut);
@@ -155,6 +198,47 @@ internal sealed class KeyboardBlocker : IDisposable
         public uint Time;
         public nuint ExtraInfo;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input(ushort key, uint flags)
+    {
+        public uint Type = 1;
+        public InputData Data = new()
+        {
+            Keyboard = new InjectedKeyboardInput { VirtualKey = key, Flags = flags, ExtraInfo = PresetInputTag }
+        };
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputData
+    {
+        [FieldOffset(0)] public InjectedKeyboardInput Keyboard;
+        [FieldOffset(0)] public MouseInput Mouse;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct InjectedKeyboardInput
+    {
+        public ushort VirtualKey;
+        public ushort ScanCode;
+        public uint Flags;
+        public uint Time;
+        public nuint ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput
+    {
+        public int X;
+        public int Y;
+        public uint Data;
+        public uint Flags;
+        public uint Time;
+        public nuint ExtraInfo;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint SendInput(uint count, Input[] inputs, int size);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate nint HookProcedure(int code, nuint message, nint data);

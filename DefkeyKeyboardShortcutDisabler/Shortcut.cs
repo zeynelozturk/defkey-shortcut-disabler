@@ -12,8 +12,13 @@ internal enum ShortcutModifiers
 
 internal readonly record struct Shortcut(ShortcutModifiers Modifiers, Keys Key)
 {
+    public static Shortcut WindowsKeyAlone { get; } = new(ShortcutModifiers.None, Keys.LWin);
+
     public bool IsSupported()
     {
+        if (Modifiers == ShortcutModifiers.None)
+            return StandaloneName(Key) is not null;
+
         const ShortcutModifiers allModifiers = ShortcutModifiers.Control | ShortcutModifiers.Alt |
             ShortcutModifiers.Shift | ShortcutModifiers.Windows;
         return Modifiers != ShortcutModifiers.None && (Modifiers & ~allModifiers) == 0 &&
@@ -24,6 +29,9 @@ internal readonly record struct Shortcut(ShortcutModifiers Modifiers, Keys Key)
 
     public override string ToString()
     {
+        if (Modifiers == ShortcutModifiers.None && StandaloneName(Key) is { } name)
+            return name;
+
         var parts = new List<string>();
         if (Modifiers.HasFlag(ShortcutModifiers.Control)) parts.Add("Ctrl");
         if (Modifiers.HasFlag(ShortcutModifiers.Alt)) parts.Add("Alt");
@@ -34,4 +42,16 @@ internal readonly record struct Shortcut(ShortcutModifiers Modifiers, Keys Key)
             : Key == Keys.Space ? "Space" : Key.ToString());
         return string.Join(" + ", parts);
     }
+
+    private static string? StandaloneName(Keys key) => key switch
+    {
+        Keys.LWin => "Windows key alone",
+        Keys.MediaPlayPause => "Play/Pause",
+        Keys.MediaNextTrack => "Next track",
+        Keys.MediaPreviousTrack => "Previous track",
+        Keys.VolumeMute => "Mute",
+        Keys.VolumeUp => "Volume up",
+        Keys.VolumeDown => "Volume down",
+        _ => null
+    };
 }

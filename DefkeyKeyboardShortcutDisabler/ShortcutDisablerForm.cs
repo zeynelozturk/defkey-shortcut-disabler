@@ -14,6 +14,7 @@ internal sealed class ShortcutDisablerForm : Form
     private readonly KeyboardBlocker _blocker = new();
     private readonly ContextMenuStrip _trayMenuTrigger = new();
     private readonly NotifyIcon _trayIcon;
+    private readonly ContextMenuStrip _presetsMenu = new() { RenderMode = ToolStripRenderMode.System };
     private readonly BlockingStatusIcon _idleIcon = new("BlockingIdle");
     private readonly BlockingStatusIcon _pausedIcon = new("BlockingPaused");
     private readonly BlockingStatusIcon _activeIcon = new("BlockingActive");
@@ -124,6 +125,7 @@ internal sealed class ShortcutDisablerForm : Form
             _blocker.Dispose();
             _trayIcon?.Dispose();
             _trayMenuTrigger.Dispose();
+            _presetsMenu.Dispose();
         }
 
         base.Dispose(disposing);
@@ -187,7 +189,48 @@ internal sealed class ShortcutDisablerForm : Form
         _record.Anchor = AnchorStyles.Right;
         _record.Click += (_, _) => StartRecording();
         header.Controls.Add(heading, 0, 0);
-        header.Controls.Add(_record, 1, 0);
+        var presetButton = new ShortcutButton("Add from presets") { Anchor = AnchorStyles.Left };
+        var presetItems = new List<(Shortcut Shortcut, ToolStripMenuItem Item)>();
+        ToolStripMenuItem CreatePreset(Shortcut shortcut)
+        {
+            var item = new ToolStripMenuItem(shortcut.ToString());
+            item.Click += (_, _) => AddShortcut(shortcut);
+            presetItems.Add((shortcut, item));
+            return item;
+        }
+
+        var windowsPreset = CreatePreset(Shortcut.WindowsKeyAlone);
+        windowsPreset.ToolTipText = "Prevent Start from opening when you tap either Windows key.";
+        _presetsMenu.Items.AddRange(
+        [
+            windowsPreset,
+            new ToolStripSeparator(),
+            new ToolStripLabel("Media"),
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.MediaPlayPause)),
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.MediaNextTrack)),
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.MediaPreviousTrack)),
+            new ToolStripSeparator(),
+            new ToolStripLabel("Volume"),
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.VolumeMute)),
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.VolumeUp)),
+            CreatePreset(new Shortcut(ShortcutModifiers.None, Keys.VolumeDown))
+        ]);
+        presetButton.Click += (_, _) =>
+        {
+            foreach (var (shortcut, item) in presetItems)
+                item.Enabled = !_rules.Any(rule => rule.Shortcut == shortcut);
+            _presetsMenu.Show(presetButton, new Point(0, presetButton.Height));
+        };
+        var headerActions = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = false,
+            Anchor = AnchorStyles.Right,
+            Margin = Padding.Empty
+        };
+        presetButton.Margin = new Padding(0, 0, 8, 0);
+        headerActions.Controls.AddRange([presetButton, _record]);
+        header.Controls.Add(headerActions, 1, 0);
         layout.Controls.Add(header, 0, 1);
 
         _recordHint.Margin = new Padding(0, 0, 0, 6);
@@ -201,7 +244,11 @@ internal sealed class ShortcutDisablerForm : Form
         };
         var cancel = new ShortcutButton("Cancel");
         cancel.Click += (_, _) => CloseRecorder();
-        _add.Click += (_, _) => AddShortcut();
+        _add.Click += (_, _) =>
+        {
+            if (_draft is { } shortcut)
+                AddShortcut(shortcut);
+        };
         recordActions.Controls.Add(cancel);
         recordActions.Controls.Add(_add);
         _recorder.Padding = new Padding(10);
@@ -393,9 +440,9 @@ internal sealed class ShortcutDisablerForm : Form
             _record.Focus();
     }
 
-    private void AddShortcut()
+    private void AddShortcut(Shortcut shortcut)
     {
-        if (_draft is not { } shortcut || _rules.Any(rule => rule.Shortcut == shortcut))
+        if (_rules.Any(rule => rule.Shortcut == shortcut))
             return;
 
         if (TrySaveRules([.. _rules, new ShortcutRule(shortcut, true)]))
