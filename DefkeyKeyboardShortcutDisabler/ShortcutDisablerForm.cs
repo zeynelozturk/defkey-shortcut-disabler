@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 
 namespace DefkeyKeyboardShortcutDisabler;
 
@@ -7,74 +8,66 @@ internal sealed class ShortcutDisablerForm : Form
     public const string AppName = "Defkey Keyboard Shortcut Disabler";
     private const string TrayLabel = "Shortcut Disabler";
 
+    private readonly ShortcutSettings _settings;
+    private readonly Font _headingFont = new(SystemFonts.MessageBoxFont!, FontStyle.Bold);
     private readonly KeyboardBlocker _blocker = new();
     private readonly ContextMenuStrip _trayMenu = new();
     private readonly NotifyIcon _trayIcon;
     private readonly ToolStripMenuItem _trayStatus = new() { Enabled = false };
-    private readonly ToolStripMenuItem _trayPause = new("Pause blocking");
-    private readonly ToolStripMenuItem _trayRestore = new("Restore shortcut");
-    private readonly Label _status = new() { AutoSize = true };
-    private readonly CheckBox _control = new() { Text = "Ctrl", AutoSize = true };
-    private readonly CheckBox _alt = new() { Text = "Alt", AutoSize = true };
-    private readonly CheckBox _shift = new() { Text = "Shift", AutoSize = true };
-    private readonly CheckBox _windows = new() { Text = "Win", AutoSize = true };
-    private readonly ComboBox _key = new()
+    private readonly ToolStripMenuItem _trayPause = new();
+    private readonly Label _status = new() { AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly Label _statusDetail = new() { AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly Button _pause = new ShortcutButton("");
+    private readonly Button _record = new ShortcutButton("Record shortcut", primary: true);
+    private readonly Button _add = new ShortcutButton("Add shortcut", primary: true);
+    private readonly TableLayoutPanel _recorder = CreateSection(ShortcutAppearance.RowSurface, rounded: true);
+    private readonly Label _recordHint = new() { AutoSize = true };
+    private readonly TextBox _capturedShortcut = new()
     {
-        AccessibleName = "Shortcut key",
-        DropDownStyle = ComboBoxStyle.DropDownList,
-        Width = 130
+        ReadOnly = true,
+        AccessibleName = "Recorded shortcut",
+        Dock = DockStyle.Fill
     };
-    private readonly Button _block = new() { Text = "Block shortcut", AutoSize = true };
-    private readonly Button _pause = new() { Text = "Pause blocking", AutoSize = true };
-    private readonly Button _restore = new() { Text = "Restore shortcut", AutoSize = true };
+    private readonly TableLayoutPanel _list = new() { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 1 };
+    private readonly Panel _listScroll = new() { AutoScroll = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
+    private readonly Label _footer = new() { AutoSize = true, Text = "All apps  ·  Saved on this device" };
+    private List<ShortcutRule> _rules = [];
+    private Shortcut? _draft;
+    private bool _paused;
+    private bool _listening;
+    private bool _canSave = true;
     private bool _exiting;
 
-    public ShortcutDisablerForm()
+    public ShortcutDisablerForm() : this(new ShortcutSettings())
     {
+    }
+
+    internal ShortcutDisablerForm(ShortcutSettings settings)
+    {
+        _settings = settings;
         Text = AppName;
         Icon = SystemIcons.Application;
         StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
         AutoScaleMode = AutoScaleMode.Font;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        ClientSize = new Size(580, 412);
+        MinimumSize = new Size(520, 410);
+        Font = SystemFonts.MessageBoxFont;
+        BackColor = SystemColors.Window;
 
-        foreach (Keys key in SelectableKeys())
-            _key.Items.Add(new Shortcut(ShortcutModifiers.None, key));
+        BuildLayout();
+        LoadRules();
+        RebuildList();
 
-        var layout = new TableLayoutPanel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Dock = DockStyle.Fill,
-            Padding = new Padding(16),
-            ColumnCount = 1
-        };
-
-        layout.Controls.Add(new Label { Text = "Choose one shortcut to block.", AutoSize = true });
-        layout.Controls.Add(CreateRow(_control, _alt, _shift, _windows, _key));
-        layout.Controls.Add(CreateRow(_block, _pause, _restore));
-        layout.Controls.Add(_status);
-        layout.Controls.Add(new Label
-        {
-            Text = "Close this window to keep running in the notification area.",
-            AutoSize = true
-        });
-        Controls.Add(layout);
-
-        var settings = new ToolStripMenuItem("Open settings");
-        settings.Click += (_, _) => OpenSettings();
+        var open = new ToolStripMenuItem("Open settings");
+        open.Click += (_, _) => OpenSettings();
         _trayPause.Click += (_, _) => TogglePause();
-        _trayRestore.Click += (_, _) => RestoreShortcut();
         var exit = new ToolStripMenuItem("Exit");
         exit.Click += (_, _) =>
         {
             _exiting = true;
             Close();
         };
-        _trayMenu.Items.AddRange([settings, _trayStatus, new ToolStripSeparator(), _trayPause, _trayRestore, exit]);
-
+        _trayMenu.Items.AddRange([_trayPause, _trayStatus, new ToolStripSeparator(), open, exit]);
         _trayIcon = new NotifyIcon
         {
             Text = TrayLabel,
@@ -87,16 +80,25 @@ internal sealed class ShortcutDisablerForm : Form
             if (args.Button == MouseButtons.Left)
                 OpenSettings();
         };
+        UpdateStatus();
+    }
 
-        _block.Click += (_, _) => BlockShortcut();
-        _pause.Click += (_, _) => TogglePause();
-        _restore.Click += (_, _) => RestoreShortcut();
-        _control.CheckedChanged += (_, _) => UpdateState();
-        _alt.CheckedChanged += (_, _) => UpdateState();
-        _shift.CheckedChanged += (_, _) => UpdateState();
-        _windows.CheckedChanged += (_, _) => UpdateState();
-        _key.SelectedIndexChanged += (_, _) => UpdateState();
-        UpdateState();
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (_recorder.Visible && keyData == Keys.Escape)
+        {
+            CloseRecorder();
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void OnDeactivate(EventArgs e)
+    {
+        base.OnDeactivate(e);
+        if (_listening)
+            CloseRecorder();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -105,6 +107,7 @@ internal sealed class ShortcutDisablerForm : Form
         if (!_exiting && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;
+            CloseRecorder();
             Hide();
         }
     }
@@ -116,9 +119,86 @@ internal sealed class ShortcutDisablerForm : Form
             _blocker.Dispose();
             _trayIcon?.Dispose();
             _trayMenu.Dispose();
+            _headingFont.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    private void BuildLayout()
+    {
+        var layout = new TableLayoutPanel
+        {
+            ColumnCount = 1,
+            RowCount = 5,
+            Dock = DockStyle.Fill,
+            Padding = new Padding(22)
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var statusCard = CreateSection(ShortcutAppearance.StatusSurface, rounded: true);
+        _status.Font = _headingFont;
+        _status.Margin = new Padding(0, 2, 8, 3);
+        _statusDetail.Margin = new Padding(0, 0, 8, 2);
+        _pause.Anchor = AnchorStyles.Right;
+        _pause.Click += (_, _) => TogglePause();
+        statusCard.Controls.Add(_status, 0, 0);
+        statusCard.Controls.Add(_statusDetail, 0, 1);
+        statusCard.Controls.Add(_pause, 1, 0);
+        statusCard.SetRowSpan(_pause, 2);
+        statusCard.Margin = new Padding(0, 0, 0, 17);
+        layout.Controls.Add(statusCard, 0, 0);
+
+        var header = CreateSection(Color.Empty);
+        var heading = new Label
+        {
+            Text = "Shortcuts",
+            Font = _status.Font,
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = Padding.Empty
+        };
+        _record.Anchor = AnchorStyles.Right;
+        _record.Click += (_, _) => StartRecording();
+        header.Controls.Add(heading, 0, 0);
+        header.Controls.Add(_record, 1, 0);
+        layout.Controls.Add(header, 0, 1);
+
+        _recordHint.Margin = new Padding(0, 0, 0, 6);
+        _capturedShortcut.Margin = new Padding(0, 0, 0, 6);
+        var recordActions = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = false,
+            Anchor = AnchorStyles.Right,
+            Margin = Padding.Empty
+        };
+        var cancel = new ShortcutButton("Cancel");
+        cancel.Click += (_, _) => CloseRecorder();
+        _add.Click += (_, _) => AddShortcut();
+        recordActions.Controls.Add(cancel);
+        recordActions.Controls.Add(_add);
+        _recorder.Padding = new Padding(10);
+        _recorder.Margin = new Padding(0, 4, 0, 6);
+        _recorder.Controls.Add(_recordHint, 0, 0);
+        _recorder.Controls.Add(_capturedShortcut, 0, 1);
+        _recorder.Controls.Add(recordActions, 0, 2);
+        _recorder.SetColumnSpan(_recordHint, 2);
+        _recorder.SetColumnSpan(_capturedShortcut, 2);
+        _recorder.SetColumnSpan(recordActions, 2);
+        _recorder.Visible = false;
+        layout.Controls.Add(_recorder, 0, 2);
+
+        _listScroll.Controls.Add(_list);
+        layout.Controls.Add(_listScroll, 0, 3);
+        _footer.Margin = new Padding(0, 14, 0, 0);
+        _footer.ForeColor = ShortcutAppearance.MutedText;
+        layout.Controls.Add(_footer, 0, 4);
+        Controls.Add(layout);
     }
 
     private void OpenSettings()
@@ -128,94 +208,221 @@ internal sealed class ShortcutDisablerForm : Form
         Activate();
     }
 
-    private Shortcut? ReadSelection()
+    private void LoadRules()
     {
-        var modifiers = ShortcutModifiers.None;
-        if (_control.Checked) modifiers |= ShortcutModifiers.Control;
-        if (_alt.Checked) modifiers |= ShortcutModifiers.Alt;
-        if (_shift.Checked) modifiers |= ShortcutModifiers.Shift;
-        if (_windows.Checked) modifiers |= ShortcutModifiers.Windows;
-
-        if (modifiers == ShortcutModifiers.None || _key.SelectedItem is not Shortcut choice)
-            return null;
-
-        return new Shortcut(modifiers, choice.Key);
-    }
-
-    private void BlockShortcut()
-    {
-        if (ReadSelection() is not { } shortcut)
-            return;
-
         try
         {
-            _blocker.Block(shortcut);
-            UpdateState();
+            _rules = _settings.Load();
+            _paused = _rules.Any(rule => rule.IsChecked);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _canSave = false;
+            _footer.Text = "All apps  ·  Changes apply to this session only";
+            Shown += (_, _) => ShowError("The saved shortcut list could not be opened. Changes made in this session will be temporary.", ex);
+        }
+    }
+
+    private void StartRecording()
+    {
+        try
+        {
+            _blocker.StartRecording(shortcut => BeginInvoke(() =>
+            {
+                if (_listening)
+                    ShowRecordedShortcut(shortcut);
+            }));
         }
         catch (Win32Exception ex)
         {
-            MessageBox.Show(this, $"Windows could not start shortcut blocking.\n\n{ex.Message}",
-                AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ShowError("Windows could not start shortcut recording.", ex);
+            return;
         }
+
+        _draft = null;
+        _listening = true;
+        _recordHint.Text = "Press a modifier and a key, such as Ctrl + Shift + K.";
+        _capturedShortcut.Clear();
+        _add.Enabled = false;
+        _recorder.Show();
+        _capturedShortcut.Focus();
+    }
+
+    private void ShowRecordedShortcut(Shortcut shortcut)
+    {
+        _listening = false;
+        _draft = shortcut;
+        _capturedShortcut.Text = shortcut.ToString();
+        bool duplicate = _rules.Any(rule => rule.Shortcut == shortcut);
+        _add.Enabled = !duplicate;
+        _recordHint.Text = duplicate ? "This shortcut is already in your list." : "Add this shortcut to the list?";
+        if (duplicate)
+            _record.Focus();
+        else
+            _add.Focus();
+    }
+
+    private void CloseRecorder()
+    {
+        _blocker.CancelRecording();
+        _listening = false;
+        _draft = null;
+        _recorder.Hide();
+        if (Visible && ContainsFocus)
+            _record.Focus();
+    }
+
+    private void AddShortcut()
+    {
+        if (_draft is not { } shortcut || _rules.Any(rule => rule.Shortcut == shortcut))
+            return;
+
+        if (TrySaveRules([.. _rules, new ShortcutRule(shortcut, true)]))
+        {
+            CloseRecorder();
+            RebuildList();
+        }
+    }
+
+    private void SetChecked(Shortcut shortcut, CheckBox check)
+    {
+        int index = _rules.FindIndex(rule => rule.Shortcut == shortcut);
+        var rule = _rules[index];
+        if (rule.IsChecked == check.Checked)
+            return;
+
+        List<ShortcutRule> updated = [.. _rules];
+        updated[index] = rule with { IsChecked = check.Checked };
+        if (!TrySaveRules(updated))
+            check.Checked = rule.IsChecked;
+    }
+
+    private void RemoveShortcut(Shortcut shortcut)
+    {
+        if (TrySaveRules(_rules.Where(rule => rule.Shortcut != shortcut).ToList()))
+        {
+            RebuildList();
+            _record.Focus();
+        }
+    }
+
+    private bool TrySaveRules(List<ShortcutRule> updated)
+    {
+        try
+        {
+            ConfigureBlocking(updated, _paused);
+            if (_canSave)
+                _settings.Save(updated);
+        }
+        catch (Win32Exception ex)
+        {
+            ShowError("Windows could not start shortcut blocking.", ex);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ConfigureBlocking(_rules, _paused);
+            ShowError("The shortcut list could not be saved.", ex);
+            return false;
+        }
+
+        _rules = updated;
+        UpdateStatus();
+        return true;
     }
 
     private void TogglePause()
     {
-        _blocker.IsPaused = !_blocker.IsPaused;
-        UpdateState();
-    }
-
-    private void RestoreShortcut()
-    {
-        _blocker.Restore();
-        UpdateState();
-    }
-
-    private void UpdateState()
-    {
-        var active = _blocker.SelectedShortcut;
-        bool paused = _blocker.IsPaused;
-        _status.Text = active is { } shortcut
-            ? paused ? $"Paused · {shortcut}" : $"Blocking {shortcut}"
-            : "No shortcut blocked";
-        _trayStatus.Text = _status.Text;
-        _block.Enabled = ReadSelection() is { } selection && (selection != active || paused);
-        _pause.Enabled = _trayPause.Enabled = active.HasValue;
-        _restore.Enabled = _trayRestore.Enabled = active.HasValue;
-        _pause.Text = _trayPause.Text = paused ? "Resume blocking" : "Pause blocking";
-    }
-
-    private static FlowLayoutPanel CreateRow(params Control[] controls)
-    {
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        foreach (Control control in controls)
+        bool pause = !_paused;
+        try
         {
-            control.Anchor = AnchorStyles.Left;
-            row.Controls.Add(control);
+            ConfigureBlocking(_rules, pause);
+            _paused = pause;
+            UpdateStatus();
         }
-        return row;
+        catch (Win32Exception ex)
+        {
+            ShowError("Windows could not start shortcut blocking.", ex);
+        }
     }
 
-    private static IEnumerable<Keys> SelectableKeys()
-    {
-        for (Keys key = Keys.A; key <= Keys.Z; key++) yield return key;
-        for (Keys key = Keys.D0; key <= Keys.D9; key++) yield return key;
-        for (Keys key = Keys.F1; key <= Keys.F24; key++) yield return key;
+    private void ConfigureBlocking(List<ShortcutRule> rules, bool paused) =>
+        _blocker.Configure(rules.Where(rule => rule.IsChecked).Select(rule => rule.Shortcut), paused);
 
-        yield return Keys.Space;
-        yield return Keys.Tab;
-        yield return Keys.Enter;
-        yield return Keys.Escape;
-        yield return Keys.Back;
-        yield return Keys.Insert;
-        yield return Keys.Delete;
-        yield return Keys.Home;
-        yield return Keys.End;
-        yield return Keys.PageUp;
-        yield return Keys.PageDown;
-        yield return Keys.Left;
-        yield return Keys.Up;
-        yield return Keys.Right;
-        yield return Keys.Down;
+    private void UpdateStatus()
+    {
+        int selected = _rules.Count(rule => rule.IsChecked);
+        _status.Text = _paused ? "Blocking paused" : selected switch
+        {
+            0 => "No shortcuts blocked",
+            1 => "Blocking 1 shortcut",
+            _ => $"Blocking {selected} shortcuts"
+        };
+        _statusDetail.Text = _paused ? "Shortcuts work while blocking is paused." : selected switch
+        {
+            0 when _rules.Count == 0 => "Record a shortcut to get started.",
+            0 => "Check a shortcut to block it.",
+            _ => "Only checked shortcuts are blocked."
+        };
+        _trayStatus.Text = _status.Text;
+        _pause.Enabled = _trayPause.Enabled = _paused || selected > 0;
+        _pause.Text = _trayPause.Text = _paused ? "Resume blocking" : "Pause all blocking";
+    }
+
+    private void RebuildList()
+    {
+        _list.SuspendLayout();
+        while (_list.Controls.Count > 0)
+            _list.Controls[0].Dispose();
+
+        if (_rules.Count == 0)
+        {
+            _list.Controls.Add(new Label { Text = "No shortcuts saved.", AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
+        }
+
+        foreach (ShortcutRule rule in _rules)
+        {
+            string display = rule.Shortcut.ToString();
+            var row = CreateSection(ShortcutAppearance.RowSurface, rounded: true);
+            row.Padding = new Padding(12, 5, 8, 5);
+            row.Margin = new Padding(0, 6, 0, 0);
+            var check = new CheckBox
+            {
+                Text = display,
+                AccessibleName = $"Block {display}",
+                Checked = rule.IsChecked,
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                Margin = Padding.Empty
+            };
+            check.CheckedChanged += (_, _) => SetChecked(rule.Shortcut, check);
+            var remove = new ShortcutButton("Remove", quiet: true);
+            remove.AccessibleName = $"Remove {display}";
+            remove.Click += (_, _) => RemoveShortcut(rule.Shortcut);
+            row.Controls.Add(check, 0, 0);
+            row.Controls.Add(remove, 1, 0);
+            _list.Controls.Add(row);
+        }
+
+        _list.ResumeLayout();
+    }
+
+    private void ShowError(string message, Exception exception) =>
+        MessageBox.Show(this, $"{message}\n\n{exception.Message}", AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+
+    private static TableLayoutPanel CreateSection(Color background, bool rounded = false)
+    {
+        TableLayoutPanel panel = rounded ? new ShortcutPanel() : new TableLayoutPanel();
+        panel.AutoSize = true;
+        panel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        panel.Dock = DockStyle.Fill;
+        panel.ColumnCount = 2;
+        panel.Margin = Padding.Empty;
+        panel.BackColor = background;
+        if (!background.IsEmpty)
+            panel.Padding = new Padding(12);
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        return panel;
     }
 }

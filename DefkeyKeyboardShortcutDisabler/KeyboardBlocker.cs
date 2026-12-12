@@ -16,39 +16,44 @@ internal sealed class KeyboardBlocker : IDisposable
     private readonly HashSet<PhysicalKey> _heldKeys = [];
     private readonly HashSet<PhysicalKey> _blockedKeys = [];
     private readonly HookProcedure _procedure;
+    private HashSet<Shortcut> _shortcuts = [];
+    private Action<Shortcut>? _recordShortcut;
     private nint _hook;
 
     public KeyboardBlocker() => _procedure = OnKeyboardEvent;
 
-    public Shortcut? SelectedShortcut { get; private set; }
-
-    public bool IsPaused { get; set; }
-
-    public void Block(Shortcut shortcut)
+    public void Configure(IEnumerable<Shortcut> shortcuts, bool isPaused)
     {
-        if (_hook == 0)
-        {
-            _heldModifiers.Clear();
-            foreach (Keys key in ModifierKeys)
-            {
-                if (GetAsyncKeyState((int)key) < 0)
-                    _heldModifiers.Add(key);
-            }
-
-            const int lowLevelKeyboardHook = 13;
-            _hook = SetWindowsHookEx(lowLevelKeyboardHook, _procedure, GetModuleHandle(null), 0);
-            if (_hook == 0)
-                throw new Win32Exception(Marshal.GetLastPInvokeError());
-        }
-
-        SelectedShortcut = shortcut;
-        IsPaused = false;
+        HashSet<Shortcut> activeShortcuts = isPaused ? [] : shortcuts.ToHashSet();
+        if (activeShortcuts.Count > 0)
+            EnsureHook();
+        _shortcuts = activeShortcuts;
     }
 
-    public void Restore()
+    public void StartRecording(Action<Shortcut> onRecorded)
     {
-        SelectedShortcut = null;
-        IsPaused = false;
+        EnsureHook();
+        _recordShortcut = onRecorded;
+    }
+
+    public void CancelRecording() => _recordShortcut = null;
+
+    private void EnsureHook()
+    {
+        if (_hook != 0)
+            return;
+
+        _heldModifiers.Clear();
+        foreach (Keys key in ModifierKeys)
+        {
+            if (GetAsyncKeyState((int)key) < 0)
+                _heldModifiers.Add(key);
+        }
+
+        const int lowLevelKeyboardHook = 13;
+        _hook = SetWindowsHookEx(lowLevelKeyboardHook, _procedure, GetModuleHandle(null), 0);
+        if (_hook == 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
     }
 
     public void Dispose()
@@ -87,11 +92,8 @@ internal sealed class KeyboardBlocker : IDisposable
                 if (isDown)
                 {
                     bool firstPress = _heldKeys.Add(physicalKey);
-                    if (firstPress && !IsPaused && SelectedShortcut is { } shortcut &&
-                        key == shortcut.Key && ActiveModifiers() == shortcut.Modifiers)
-                    {
+                    if (firstPress && ShouldBlock(key))
                         _blockedKeys.Add(physicalKey);
-                    }
 
                     if (_blockedKeys.Contains(physicalKey))
                         return 1;
@@ -107,6 +109,22 @@ internal sealed class KeyboardBlocker : IDisposable
         }
 
         return CallNextHookEx(0, code, message, data);
+    }
+
+    private bool ShouldBlock(Keys key)
+    {
+        if (_recordShortcut is null && _shortcuts.Count == 0)
+            return false;
+
+        var shortcut = new Shortcut(ActiveModifiers(), key);
+        if (_recordShortcut is { } onRecorded && shortcut.IsSupported())
+        {
+            _recordShortcut = null;
+            onRecorded(shortcut);
+            return true;
+        }
+
+        return _shortcuts.Contains(shortcut);
     }
 
     private ShortcutModifiers ActiveModifiers()
