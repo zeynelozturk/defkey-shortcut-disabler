@@ -537,6 +537,7 @@ internal sealed class ShortcutDisablerForm : Form
             _ when _paused => "All shortcuts work while paused.",
             _ => "Only checked shortcuts are blocked, in any app."
         };
+        _trayIcon.Text = $"{TrayLabel}\n{_status.Text}";
         _pause.Enabled = selected > 0;
         _pause.Text = _paused ? "Resume blocking" : "Pause all blocking";
 
