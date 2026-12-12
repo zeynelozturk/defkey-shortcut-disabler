@@ -4,10 +4,15 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>Assets\ShortcutDisabler.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Product>Defkey Keyboard Shortcut Disabler</Product>
     <AssemblyTitle>Defkey Keyboard Shortcut Disabler</AssemblyTitle>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\ShortcutDisabler.ico" LogicalName="Defkey.ShortcutDisabler.ico" />
+  </ItemGroup>
 
 </Project>

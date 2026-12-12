@@ -13,6 +13,8 @@ internal sealed class ShortcutDisablerForm : Form
     private readonly KeyboardBlocker _blocker = new();
     private readonly ContextMenuStrip _trayMenu = new();
     private readonly NotifyIcon _trayIcon;
+    private readonly Icon _windowIcon = LoadAppIcon(SystemInformation.IconSize);
+    private readonly Icon _trayImage = LoadAppIcon(SystemInformation.SmallIconSize);
     private readonly ToolStripMenuItem _trayStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _trayPause = new();
     private readonly Label _status = new() { AutoSize = true, Anchor = AnchorStyles.Left };
@@ -46,7 +48,7 @@ internal sealed class ShortcutDisablerForm : Form
     {
         _settings = settings;
         Text = AppName;
-        Icon = SystemIcons.Application;
+        Icon = _windowIcon;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Font;
         ClientSize = new Size(580, 412);
@@ -71,7 +73,7 @@ internal sealed class ShortcutDisablerForm : Form
         _trayIcon = new NotifyIcon
         {
             Text = TrayLabel,
-            Icon = Icon,
+            Icon = _trayImage,
             ContextMenuStrip = _trayMenu,
             Visible = true
         };
@@ -123,6 +125,19 @@ internal sealed class ShortcutDisablerForm : Form
         }
 
         base.Dispose(disposing);
+        if (disposing)
+        {
+            _windowIcon.Dispose();
+            _trayImage.Dispose();
+        }
+    }
+
+    private static Icon LoadAppIcon(Size size)
+    {
+        using var stream = typeof(ShortcutDisablerForm).Assembly.GetManifestResourceStream("Defkey.ShortcutDisabler.ico")
+            ?? throw new InvalidOperationException("The app icon resource is missing.");
+        using var icon = new Icon(stream, size);
+        return (Icon)icon.Clone();
     }
 
     private void BuildLayout()
