@@ -9,14 +9,29 @@ internal sealed class ShortcutDisablerForm : Form
     private const string TrayLabel = "Shortcut Disabler";
 
     private readonly ShortcutSettings _settings;
-    private readonly Font _headingFont = new(SystemFonts.MessageBoxFont!, FontStyle.Bold);
+    private readonly Font _bodyFont = new(SystemFonts.MessageBoxFont!.Name, 10.5f);
+    private readonly Font _headingFont = new(SystemFonts.MessageBoxFont!.Name, 12f, FontStyle.Bold);
     private readonly KeyboardBlocker _blocker = new();
-    private readonly ContextMenuStrip _trayMenu = new();
+    private readonly ContextMenuStrip _trayMenu = new()
+    {
+        Renderer = new ShortcutTrayMenuRenderer(),
+        ShowImageMargin = false
+    };
     private readonly NotifyIcon _trayIcon;
-    private readonly Icon _windowIcon = LoadAppIcon(SystemInformation.IconSize);
-    private readonly Icon _trayImage = LoadAppIcon(SystemInformation.SmallIconSize);
+    private readonly BlockingStatusIcon _idleIcon = new("BlockingIdle");
+    private readonly BlockingStatusIcon _pausedIcon = new("BlockingPaused");
+    private readonly BlockingStatusIcon _activeIcon = new("BlockingActive");
+    private BlockingStatusIcon? _displayedIcon;
     private readonly ToolStripMenuItem _trayStatus = new() { Enabled = false };
     private readonly ToolStripMenuItem _trayPause = new();
+    private readonly ShortcutPanel _statusCard = new();
+    private readonly PictureBox _statusGlyph = new()
+    {
+        Size = new Size(32, 32),
+        SizeMode = PictureBoxSizeMode.Zoom,
+        Anchor = AnchorStyles.Left,
+        Margin = new Padding(0, 0, 11, 0)
+    };
     private readonly Label _status = new() { AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Label _statusDetail = new() { AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Button _pause = new ShortcutButton("");
@@ -32,7 +47,7 @@ internal sealed class ShortcutDisablerForm : Form
     };
     private readonly TableLayoutPanel _list = new() { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 1 };
     private readonly Panel _listScroll = new() { AutoScroll = true, Dock = DockStyle.Fill, Margin = Padding.Empty };
-    private readonly Label _footer = new() { AutoSize = true, Text = "All apps  ·  Saved on this device" };
+    private readonly Label _footer = new() { AutoSize = true, Text = "Your shortcut list is saved on this PC." };
     private List<ShortcutRule> _rules = [];
     private Shortcut? _draft;
     private bool _paused;
@@ -48,12 +63,11 @@ internal sealed class ShortcutDisablerForm : Form
     {
         _settings = settings;
         Text = AppName;
-        Icon = _windowIcon;
         StartPosition = FormStartPosition.CenterScreen;
+        Font = _bodyFont;
         AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(580, 412);
-        MinimumSize = new Size(520, 410);
-        Font = SystemFonts.MessageBoxFont;
+        ClientSize = new Size(650, 450);
+        MinimumSize = new Size(600, 430);
         BackColor = SystemColors.Window;
 
         BuildLayout();
@@ -73,9 +87,7 @@ internal sealed class ShortcutDisablerForm : Form
         _trayIcon = new NotifyIcon
         {
             Text = TrayLabel,
-            Icon = _trayImage,
-            ContextMenuStrip = _trayMenu,
-            Visible = true
+            ContextMenuStrip = _trayMenu
         };
         _trayIcon.MouseDoubleClick += (_, args) =>
         {
@@ -83,6 +95,7 @@ internal sealed class ShortcutDisablerForm : Form
                 OpenSettings();
         };
         UpdateStatus();
+        _trayIcon.Visible = true;
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -121,23 +134,17 @@ internal sealed class ShortcutDisablerForm : Form
             _blocker.Dispose();
             _trayIcon?.Dispose();
             _trayMenu.Dispose();
-            _headingFont.Dispose();
         }
 
         base.Dispose(disposing);
         if (disposing)
         {
-            _windowIcon.Dispose();
-            _trayImage.Dispose();
+            _idleIcon.Dispose();
+            _pausedIcon.Dispose();
+            _activeIcon.Dispose();
+            _headingFont.Dispose();
+            _bodyFont.Dispose();
         }
-    }
-
-    private static Icon LoadAppIcon(Size size)
-    {
-        using var stream = typeof(ShortcutDisablerForm).Assembly.GetManifestResourceStream("Defkey.ShortcutDisabler.ico")
-            ?? throw new InvalidOperationException("The app icon resource is missing.");
-        using var icon = new Icon(stream, size);
-        return (Icon)icon.Clone();
     }
 
     private void BuildLayout()
@@ -155,18 +162,27 @@ internal sealed class ShortcutDisablerForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var statusCard = CreateSection(ShortcutAppearance.StatusSurface, rounded: true);
+        _statusCard.AutoSize = true;
+        _statusCard.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _statusCard.Dock = DockStyle.Fill;
+        _statusCard.Padding = new Padding(12);
+        _statusCard.Margin = new Padding(0, 0, 0, 17);
+        _statusCard.ColumnCount = 3;
+        _statusCard.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _statusCard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _statusCard.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _status.Font = _headingFont;
         _status.Margin = new Padding(0, 2, 8, 3);
         _statusDetail.Margin = new Padding(0, 0, 8, 2);
         _pause.Anchor = AnchorStyles.Right;
         _pause.Click += (_, _) => TogglePause();
-        statusCard.Controls.Add(_status, 0, 0);
-        statusCard.Controls.Add(_statusDetail, 0, 1);
-        statusCard.Controls.Add(_pause, 1, 0);
-        statusCard.SetRowSpan(_pause, 2);
-        statusCard.Margin = new Padding(0, 0, 0, 17);
-        layout.Controls.Add(statusCard, 0, 0);
+        _statusCard.Controls.Add(_statusGlyph, 0, 0);
+        _statusCard.SetRowSpan(_statusGlyph, 2);
+        _statusCard.Controls.Add(_status, 1, 0);
+        _statusCard.Controls.Add(_statusDetail, 1, 1);
+        _statusCard.Controls.Add(_pause, 2, 0);
+        _statusCard.SetRowSpan(_pause, 2);
+        layout.Controls.Add(_statusCard, 0, 0);
 
         var header = CreateSection(Color.Empty);
         var heading = new Label
@@ -233,7 +249,7 @@ internal sealed class ShortcutDisablerForm : Form
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             _canSave = false;
-            _footer.Text = "All apps  ·  Changes apply to this session only";
+            _footer.Text = "Changes apply to this session only.";
             Shown += (_, _) => ShowError("The saved shortcut list could not be opened. Changes made in this session will be temporary.", ex);
         }
     }
@@ -373,15 +389,28 @@ internal sealed class ShortcutDisablerForm : Form
             1 => "Blocking 1 shortcut",
             _ => $"Blocking {selected} shortcuts"
         };
-        _statusDetail.Text = _paused ? "Shortcuts work while blocking is paused." : selected switch
+        _statusDetail.Text = _paused ? "All shortcuts work while paused." : selected switch
         {
             0 when _rules.Count == 0 => "Record a shortcut to get started.",
             0 => "Check a shortcut to block it.",
-            _ => "Only checked shortcuts are blocked."
+            _ => "Only checked shortcuts are blocked, in any app."
         };
         _trayStatus.Text = _status.Text;
         _pause.Enabled = _trayPause.Enabled = _paused || selected > 0;
         _pause.Text = _trayPause.Text = _paused ? "Resume blocking" : "Pause all blocking";
+
+        bool active = !_paused && selected > 0;
+        _statusCard.BackColor = active ? ShortcutAppearance.ActiveSurface : ShortcutAppearance.RowSurface;
+        _statusCard.SetEmphasis(active);
+
+        var icon = active ? _activeIcon : _paused ? _pausedIcon : _idleIcon;
+        if (_displayedIcon != icon)
+        {
+            Icon = icon.Window;
+            _trayIcon.Icon = icon.Tray;
+            _statusGlyph.Image = icon.Banner;
+            _displayedIcon = icon;
+        }
     }
 
     private void RebuildList()

@@ -12,8 +12,10 @@ internal static class ShortcutAppearance
         : IsLight ? Color.FromArgb(99, 85, 75) : Color.FromArgb(200, 185, 174);
     public static Color RowSurface => SystemInformation.HighContrast ? SystemColors.Control
         : IsLight ? Color.FromArgb(250, 248, 245) : Color.FromArgb(43, 38, 34);
-    public static Color StatusSurface => SystemInformation.HighContrast ? SystemColors.Control
-        : IsLight ? Color.FromArgb(248, 238, 229) : Color.FromArgb(65, 44, 35);
+    public static Color ActiveSurface => SystemInformation.HighContrast ? SystemColors.Control
+        : IsLight ? Color.FromArgb(255, 239, 221) : Color.FromArgb(69, 43, 25);
+
+    public static Color ActiveOutline => IsLight ? Color.FromArgb(196, 85, 0) : Color.FromArgb(255, 157, 0);
 
     public static GraphicsPath RoundRectangle(RectangleF bounds, float radius)
     {
@@ -128,7 +130,18 @@ internal sealed class ShortcutButton : Button
 
 internal sealed class ShortcutPanel : TableLayoutPanel
 {
+    private bool _emphasize;
+
     public ShortcutPanel() => DoubleBuffered = true;
+
+    public void SetEmphasis(bool emphasize)
+    {
+        if (_emphasize == emphasize)
+            return;
+
+        _emphasize = emphasize;
+        Invalidate();
+    }
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
@@ -139,12 +152,43 @@ internal sealed class ShortcutPanel : TableLayoutPanel
         }
 
         e.Graphics.Clear(Parent.BackColor);
-        var bounds = RectangleF.Inflate(ClientRectangle, -0.75f, -0.75f);
+        float borderWidth = _emphasize ? LogicalToDeviceUnits(2) : 1;
+        float inset = borderWidth / 2 + 0.25f;
+        var bounds = RectangleF.Inflate(ClientRectangle, -inset, -inset);
         using var outline = ShortcutAppearance.RoundRectangle(bounds, LogicalToDeviceUnits(8));
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var fill = new SolidBrush(BackColor);
-        using var border = new Pen(ShortcutAppearance.Line);
+        using var border = new Pen(_emphasize ? ShortcutAppearance.ActiveOutline : ShortcutAppearance.Line, borderWidth);
         e.Graphics.FillPath(fill, outline);
         e.Graphics.DrawPath(border, outline);
+    }
+}
+
+internal sealed class ShortcutTrayMenuRenderer : ToolStripSystemRenderer
+{
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+    {
+        if (SystemInformation.HighContrast)
+        {
+            base.OnRenderMenuItemBackground(e);
+            return;
+        }
+
+        if (e.Item.Enabled && e.Item.Selected)
+        {
+            Color highlight = SystemColors.Menu.GetBrightness() >= 0.5f
+                ? Color.FromArgb(232, 232, 232)
+                : Color.FromArgb(75, 75, 75);
+            using var brush = new SolidBrush(highlight);
+            e.Graphics.FillRectangle(brush, new Rectangle(Point.Empty, e.Item.Size));
+        }
+    }
+
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        if (!SystemInformation.HighContrast && e.Item.Enabled && e.Item.Selected)
+            e.TextColor = SystemColors.MenuText;
+
+        base.OnRenderItemText(e);
     }
 }
