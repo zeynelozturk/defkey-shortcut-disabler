@@ -432,6 +432,9 @@ internal sealed class ShortcutDisablerForm : Form
 
     private void TogglePause()
     {
+        if (!_pause.Enabled)
+            return;
+
         bool pause = !_paused;
         try
         {
@@ -457,13 +460,15 @@ internal sealed class ShortcutDisablerForm : Form
             1 => "Blocking 1 shortcut",
             _ => $"Blocking {selected} shortcuts"
         };
-        _statusDetail.Text = _paused ? "All shortcuts work while paused." : selected switch
+        _statusDetail.Text = selected switch
         {
             0 when _rules.Count == 0 => "Record a shortcut to get started.",
+            0 when _paused => "Check a shortcut to resume blocking.",
             0 => "Check a shortcut to block it.",
+            _ when _paused => "All shortcuts work while paused.",
             _ => "Only checked shortcuts are blocked, in any app."
         };
-        _pause.Enabled = _paused || selected > 0;
+        _pause.Enabled = selected > 0;
         _pause.Text = _paused ? "Resume blocking" : "Pause all blocking";
 
         bool active = !_paused && selected > 0;
