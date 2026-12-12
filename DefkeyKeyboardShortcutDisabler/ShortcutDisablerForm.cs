@@ -62,7 +62,7 @@ internal sealed class ShortcutDisablerForm : Form
     internal ShortcutDisablerForm(ShortcutSettings settings)
     {
         _settings = settings;
-        Text = AppName;
+        Text = $"{AppName} {typeof(ShortcutDisablerForm).Assembly.GetName().Version?.ToString(2)}";
         StartPosition = FormStartPosition.CenterScreen;
         Font = _bodyFont;
         AutoScaleMode = AutoScaleMode.Font;
@@ -226,10 +226,38 @@ internal sealed class ShortcutDisablerForm : Form
 
         _listScroll.Controls.Add(_list);
         layout.Controls.Add(_listScroll, 0, 3);
-        _footer.Margin = new Padding(0, 14, 0, 0);
         _footer.ForeColor = ShortcutAppearance.MutedText;
-        layout.Controls.Add(_footer, 0, 4);
+        var footer = CreateSection(Color.Empty);
+        footer.Margin = new Padding(0, 14, 0, 0);
+        _footer.Margin = new Padding(0, 0, 12, 0);
+        _footer.Anchor = AnchorStyles.Left;
+        var website = new LinkLabel
+        {
+            Text = "Defkey website",
+            AutoSize = true,
+            Anchor = AnchorStyles.Right,
+            Margin = Padding.Empty
+        };
+        website.LinkClicked += (_, _) => OpenWebsite();
+        footer.Controls.Add(_footer, 0, 0);
+        footer.Controls.Add(website, 1, 0);
+        layout.Controls.Add(footer, 0, 4);
         Controls.Add(layout);
+    }
+
+    private void OpenWebsite()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://defkey.com/")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Win32Exception ex)
+        {
+            ShowError("The Defkey website could not be opened.", ex);
+        }
     }
 
     private void OpenSettings()
