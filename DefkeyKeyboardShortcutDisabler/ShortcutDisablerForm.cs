@@ -303,7 +303,7 @@ internal sealed class ShortcutDisablerForm : Form
             Anchor = AnchorStyles.Right,
             Margin = Padding.Empty
         };
-        website.LinkClicked += (_, _) => OpenWebsite("https://defkey.com/", "Defkey website");
+        website.LinkClicked += (_, _) => OpenWebsite("https://defkey.com/tools/keyboard-shortcut-disabler", "Defkey website");
         footer.Controls.Add(_footer, 0, 0);
         var github = new LinkLabel
         {
